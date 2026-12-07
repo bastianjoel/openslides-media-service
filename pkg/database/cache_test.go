@@ -36,6 +36,11 @@ func (s *fakeStore) Set(_ context.Context, id int, mimetype string, data []byte)
 	return nil
 }
 
+func (s *fakeStore) Delete(_ context.Context, id int) error {
+	delete(s.mediafiles, id)
+	return nil
+}
+
 func TestCacheGet(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -126,5 +131,28 @@ func TestCacheNotFound(t *testing.T) {
 	}
 	if store.getCount[99] != 2 {
 		t.Errorf("expected 2 database calls, got %d", store.getCount[99])
+	}
+}
+
+func TestCacheDeleteInvalidates(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	db := NewCachingDatabase(store, 2)
+
+	// Fill the cache with id 1.
+	if _, err := db.Get(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Delete(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// The deleted mediafile must not be served from the cache anymore.
+	if _, err := db.Get(ctx, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("expected ErrNotFound after delete, got %v", err)
+	}
+	if store.getCount[1] != 2 {
+		t.Errorf("expected 2 database calls, got %d", store.getCount[1])
 	}
 }

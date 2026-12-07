@@ -79,3 +79,29 @@ func (cdb *CachingDatabase) Get(ctx context.Context, id int) (Mediafile, error) 
 func (cdb *CachingDatabase) Set(ctx context.Context, id int, mimetype string, data []byte) error {
 	return cdb.db.Set(ctx, id, mimetype, data)
 }
+
+// Delete removes a mediafile and invalidates the cache entry.
+func (cdb *CachingDatabase) Delete(ctx context.Context, id int) error {
+	// Invalidate before and after the database call, so a concurrent Get can
+	// not re-cache the mediafile in between.
+	cdb.invalidate(id)
+	if err := cdb.db.Delete(ctx, id); err != nil {
+		return err
+	}
+	cdb.invalidate(id)
+	return nil
+}
+
+func (cdb *CachingDatabase) invalidate(id int) {
+	if cdb.capacity <= 0 {
+		return
+	}
+
+	cdb.mutex.Lock()
+	defer cdb.mutex.Unlock()
+
+	if element, ok := cdb.cache[id]; ok {
+		cdb.lru.Remove(element)
+		delete(cdb.cache, id)
+	}
+}

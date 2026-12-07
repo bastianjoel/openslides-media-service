@@ -25,11 +25,12 @@ type Mediafile struct {
 	Mimetype string
 }
 
-// Store is the interface to store and retrieve mediafiles. It is implemented
-// by Database.
+// Store is the interface to store, retrieve and delete mediafiles. It is
+// implemented by Database.
 type Store interface {
 	Get(ctx context.Context, id int) (Mediafile, error)
 	Set(ctx context.Context, id int, mimetype string, data []byte) error
+	Delete(ctx context.Context, id int) error
 }
 
 // Database stores mediafile data in a postgres database.
@@ -104,6 +105,15 @@ func (db *Database) Set(ctx context.Context, id int, mimetype string, data []byt
 	_, err := db.pool.Exec(ctx, `INSERT INTO media.mediafile_data (id, mimetype, data) VALUES ($1, $2, $3)`, id, mimetype, data)
 	if err != nil {
 		return fmt.Errorf("insert mediafile: %w", err)
+	}
+	return nil
+}
+
+// Delete removes the mediafile with the given id. Deleting a mediafile that
+// does not exist is not an error.
+func (db *Database) Delete(ctx context.Context, id int) error {
+	if _, err := db.pool.Exec(ctx, `DELETE FROM media.mediafile_data WHERE id = $1`, id); err != nil {
+		return fmt.Errorf("delete mediafile: %w", err)
 	}
 	return nil
 }

@@ -61,6 +61,7 @@ func New(cfg Config, serverMux *http.ServeMux, db *database.CachingDatabase, a *
 	s.serverMux.HandleFunc("GET /system/media/get-meeting/{meeting_mediafile_id}", s.getMeetingHandler)
 	s.serverMux.HandleFunc("POST /internal/media/upload_mediafile/", s.uploadHandler)
 	s.serverMux.HandleFunc("POST /internal/media/duplicate_mediafile/", s.duplicateHandler)
+	s.serverMux.HandleFunc("POST /internal/media/delete_mediafile/", s.deleteHandler)
 }
 
 func (s *mediaHTTP) healthHandler(w http.ResponseWriter, _ *http.Request) {
@@ -208,6 +209,31 @@ func (s *mediaHTTP) duplicateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.db.Set(r.Context(), targetID, mediafile.Mimetype, mediafile.Data); err != nil {
+		writeError(w, http.StatusInternalServerError, "%s", err)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// deleteHandler removes a mediafile and its data. Deleting a mediafile that
+// does not exist is not an error.
+func (s *mediaHTTP) deleteHandler(w http.ResponseWriter, r *http.Request) {
+	dejson, body, err := readJSON(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "request.data is not json")
+		return
+	}
+
+	fileID, err := parseJSONInt(dejson["id"])
+	if err != nil {
+		writeNotInRightFormat(w, body)
+		return
+	}
+
+	log.Debug().Msgf("delete mediafile %d", fileID)
+
+	if err := s.db.Delete(r.Context(), fileID); err != nil {
 		writeError(w, http.StatusInternalServerError, "%s", err)
 		return
 	}

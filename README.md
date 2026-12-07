@@ -18,6 +18,9 @@ via the autoupdate service.
 json body `{"file": "<base64>", "id": <int>, "mimetype": "<string>"}`.
 - `POST /internal/media/duplicate_mediafile/`: Copies a mediafile. Expects the
 json body `{"source_id": <int>, "target_id": <int>}`.
+- `POST /internal/media/delete_mediafile/`: Removes a mediafile and its data.
+Expects the json body `{"id": <int>}`. Deleting a mediafile that does not
+exist is not an error.
 - `GET /system/media/health`: Health check.
 
 ## Configuration

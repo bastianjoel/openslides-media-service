@@ -783,6 +783,90 @@ func TestDuplicateNotJSON(t *testing.T) {
 	checkErrorMessage(t, resp)
 }
 
+func TestDeleteGood(t *testing.T) {
+	service := newTestService(t, true)
+
+	// Fill the cache with mediafile 2.
+	getResp := service.get(t, "/system/media/get/2", validCookie(t, 1), nil)
+	getResp.Body.Close()
+	if getResp.StatusCode != 200 {
+		t.Fatalf("expected status 200, got %d", getResp.StatusCode)
+	}
+
+	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{"id": 2})
+	resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != 0 {
+		t.Errorf("expected empty body, got %q", body)
+	}
+
+	// The mediafile and its data are gone. The autoupdate service still
+	// knows the file, but the database does not.
+	getResp = service.get(t, "/system/media/get/2", validCookie(t, 1), nil)
+	defer getResp.Body.Close()
+
+	if getResp.StatusCode != 404 {
+		t.Fatalf("expected status 404, got %d", getResp.StatusCode)
+	}
+	checkErrorMessage(t, getResp)
+}
+
+func TestDeleteNotExisting(t *testing.T) {
+	// Deleting a mediafile that does not exist is not an error, so the
+	// backend can delete whole id trees without checking each file.
+	service := newTestService(t, true)
+
+	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{"id": 99})
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode)
+	}
+}
+
+func TestDeleteMissingID(t *testing.T) {
+	service := newTestService(t, true)
+
+	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{})
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 400 {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode)
+	}
+	checkErrorMessage(t, resp)
+}
+
+func TestDeleteBrokenID(t *testing.T) {
+	service := newTestService(t, true)
+
+	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{"id": "XXX"})
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 400 {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode)
+	}
+	checkErrorMessage(t, resp)
+}
+
+func TestDeleteNotJSON(t *testing.T) {
+	service := newTestService(t, true)
+
+	resp := service.postRaw(t, "/internal/media/delete_mediafile/", "some text")
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 400 {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode)
+	}
+	checkErrorMessage(t, resp)
+}
+
 // fakeAutoupdate is a fake for the autoupdate service. It reimplements the
 // behavior of the Python test dummy.
 type fakeAutoupdate struct {

@@ -61,6 +61,19 @@ func TestDatabase(t *testing.T) {
 	if err := db.Set(ctx, 1, "text/plain", []byte("hello")); err == nil {
 		t.Error("expected an error on duplicate id")
 	}
+
+	// Delete removes the mediafile.
+	if err := db.Delete(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Get(ctx, 1); !errors.Is(err, database.ErrNotFound) {
+		t.Errorf("expected ErrNotFound after delete, got %v", err)
+	}
+
+	// Deleting a mediafile that does not exist is not an error.
+	if err := db.Delete(ctx, 99); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
 }
 
 func port(t *testing.T, pg *pgtest.PostgresTest) int {
