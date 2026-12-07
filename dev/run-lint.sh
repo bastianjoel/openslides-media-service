@@ -7,39 +7,39 @@ echo "###################### Run Linters #####################################"
 echo "########################################################################"
 
 # Parameters
-while getopts "l" FLAG; do
+while getopts "ls" FLAG; do
     case "${FLAG}" in
     l) LOCAL=true ;;
+    s) SKIP_SETUP=true ;;
     *) echo "Can't parse flag ${FLAG}" && break ;;
     esac
 done
 
 # Setup
-
+CONTAINER_NAME="media-tests"
 IMAGE_TAG=openslides-media-tests
-DC="docker compose -f docker-compose.test.yml"
+DOCKER_EXEC="docker exec ${CONTAINER_NAME}"
 
 # Safe Exit
-trap 'if [ -z "$LOCAL" ]; then docker compose -f docker-compose.test.yml down; fi' EXIT
+trap 'if [ -z "$LOCAL" ] && [ -z "$SKIP_SETUP" ]; then docker stop $CONTAINER_NAME &> /dev/null && docker rm $CONTAINER_NAME &> /dev/null; fi' EXIT
 
 # Execution
 if [ -z "$LOCAL" ]
 then
     # Setup
-    make build-dev
-    make build-tests
-    docker build . -f tests/dummy_autoupdate/Dockerfile.dummy_autoupdate --tag openslides-media-dummy-autoupdate
-	eval "$DC up -d"
-	eval "$DC -T tests wait-for-it 'media:9006'"
+    if [ -z "$SKIP_SETUP" ]
+    then
+        make build-tests >/dev/null 2>&1
+        docker run -d --name "${CONTAINER_NAME}" "${IMAGE_TAG}"
+    fi
 
     # Container Mode
-    eval "$DC exec -T tests black --check --diff src/ tests/"
-    eval "$DC exec -T tests isort --check-only --diff src/ tests/"
-    eval "$DC exec -T tests flake8 src/ tests/"
-
+    eval "$DOCKER_EXEC go vet ./..."
+    eval "$DOCKER_EXEC golint -set_exit_status ./..."
+    eval "$DOCKER_EXEC gofmt -l ."
 else
     # Local Mode
-    black --diff src/ tests/
-    isort --diff src/ tests/
-    flake8 src/ tests/
+    go vet ./...
+    golint -set_exit_status ./...
+    gofmt -l -s -w .
 fi

@@ -1,78 +1,67 @@
 ARG CONTEXT=prod
 
-FROM python:3.12.13-slim-trixie AS base
+FROM golang:1.27.4-alpine AS base
 
 ## Setup
 ARG CONTEXT
-WORKDIR /app
+WORKDIR /app/openslides-media-service
 ENV APP_CONTEXT=${CONTEXT}
 
 ## Install
-RUN CONTEXT_INSTALLS=$(case "$APP_CONTEXT" in \
-    tests)  echo "wait-for-it libc-dev";; \
-    dev)    echo "libc-dev";; \
-    *)      echo "python3-dev" ;; esac) && \
-    apt-get -y update && apt-get -y upgrade && apt-get install --no-install-recommends -y \
-    gcc \
-    git \
-    libpq-dev \
-    postgresql-client \
-    ${CONTEXT_INSTALLS} && \
-    rm -rf /var/lib/apt/lists/*
+COPY go.mod go.sum ./
+RUN go mod download
 
-COPY requirements*.txt ./
+COPY cmd cmd
+COPY pkg pkg
 
-RUN REQUIREMENTS_FILE=$(case "$APP_CONTEXT" in \
-    tests) echo "tests";; \
-    dev)   echo "development";; \
-    *)     echo "production" ;; esac) && \
-    pip install --no-cache-dir -r "requirements_${REQUIREMENTS_FILE}.txt"
+# Build the service in a separate stage.
+FROM base AS builder
 
-## File copies
-COPY scripts/entrypoint.sh .
-COPY scripts/service_env.sh scripts/
+RUN go build -o openslides-media-service ./cmd/mediad/main.go
 
-## External Information
+# Development Image
+FROM base AS dev
+
+RUN ["go", "install", "github.com/githubnemo/CompileDaemon@v1.4.0"]
+
+EXPOSE 9006
+
+HEALTHCHECK CMD wget --spider -q http://localhost:9006/system/media/health || exit 1
+
+CMD CompileDaemon -log-prefix=false -build="go build -o openslides-media-service ./cmd/mediad/main.go" -command="./openslides-media-service"
+
+# Testing Image
+FROM dev AS tests
+
+COPY dev/container-tests.sh ./dev/container-tests.sh
+
+RUN apk add --no-cache \
+    build-base \
+    docker && \
+    go install golang.org/x/lint/golint@latest && \
+    chmod +x dev/container-tests.sh
+
+STOPSIGNAL SIGKILL
+
+#prepare production image
+FROM alpine:3 AS pre-prod
+
+## Setup
+ARG CONTEXT
+ENV APP_CONTEXT=prod
+
 LABEL org.opencontainers.image.title="OpenSlides Media Service"
 LABEL org.opencontainers.image.description="Service for OpenSlides which delivers media files."
 LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.source="https://github.com/OpenSlides/openslides-media-service"
 
-## Command
-ENTRYPOINT ["./entrypoint.sh"]
-COPY ./dev/command.sh ./
-RUN chmod +x command.sh
-CMD ["./command.sh"]
-
-# Development Image
-FROM base AS dev
-
-## File Copies
-COPY setup.cfg .
-COPY scripts/execute-cleanup.sh .
-
 EXPOSE 9006
 
-# Test Image
-FROM base AS tests
+CMD ["/openslides-media-service"]
 
-## File Copies
-COPY src/* src/
-COPY setup.cfg .
+HEALTHCHECK CMD wget --spider -q http://localhost:9006/system/media/health || exit 1
 
-## Command
-STOPSIGNAL SIGKILL
-CMD ["sleep", "inf"]
+#finalize prod build
+FROM pre-prod AS prod
 
-# Production Image
-FROM base AS prod
-
-# Add appuser
-RUN adduser --system --no-create-home appuser && \
-    chown appuser /app/
-
-## File Copies
-COPY src/* src/
-EXPOSE 9006
-
-USER appuser
+COPY --from=builder /app/openslides-media-service/openslides-media-service /

@@ -1,4 +1,3 @@
-version: "3.4"
 services:
     media:
         build:
@@ -7,23 +6,25 @@ services:
                 CONTEXT: "dev"
         image: openslides-media-dev
         environment:
+            - OPENSLIDES_DEVELOPMENT=1
             - MEDIA_DATABASE_HOST=postgres
             - MEDIA_DATABASE_PORT=5432
             - MEDIA_DATABASE_NAME=openslides
+            - MEDIA_DATABASE_USER=openslides
             - MEDIA_DATABASE_PASSWORD_FILE=/run/secrets/postgres_password
+            - AUTOUPDATE_HOST=autoupdate
+            - AUTOUPDATE_PORT=9012
+            - MESSAGE_BUS_HOST=redis
         volumes:
-            - ./src:/app/src
+            - ./cmd:/app/openslides-media-service/cmd
+            - ./pkg:/app/openslides-media-service/pkg
         ports:
             - 9006:9006
-        secrets:
-            - postgres_password
+        depends_on:
+            - postgres
     postgres:
         image: postgres:17
         environment:
             - POSTGRES_USER=openslides
             - POSTGRES_PASSWORD=openslides
             - POSTGRES_DB=openslides
-
-secrets:
-    postgres_password:
-        file: ./secrets/postgres_password
