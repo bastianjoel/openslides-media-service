@@ -54,7 +54,7 @@ The tests are written in Go and use a postgres database inside a docker
 container (started via [dockertest](https://github.com/ory/dockertest)).
 
 The command `make run-tests` builds the tests image and runs `go vet`,
-`go test -race`, `gofmt` and `golint` inside the container.
+`go test -race`, `gofmt` and `golangci-lint` inside the container.
 
 The command `make run-dev` starts the service with a postgres database and
 live code reload via CompileDaemon.

@@ -35,11 +35,11 @@ then
 
     # Container Mode
     eval "$DOCKER_EXEC go vet ./..."
-    eval "$DOCKER_EXEC golint -set_exit_status ./..."
+    eval "$DOCKER_EXEC golangci-lint run ./..."
     eval "$DOCKER_EXEC gofmt -l ."
 else
     # Local Mode
     go vet ./...
-    golint -set_exit_status ./...
+    golangci-lint run ./...
     gofmt -l -s -w .
 fi

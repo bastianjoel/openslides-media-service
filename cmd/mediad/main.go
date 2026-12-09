@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/OpenSlides/openslides-go/environment"
 	"github.com/OpenSlides/openslides-go/oslog"
@@ -60,20 +62,30 @@ func run(lookup environment.Environmenter) error {
 	defer db.Close()
 
 	messageBus := redis.New(lookup)
-	authService, authBackground, err := auth.New(lookup, messageBus)
+	authService, err := auth.New(lookup, messageBus)
 	if err != nil {
 		return fmt.Errorf("initializing auth: %w", err)
 	}
 
-	go authBackground(ctx, func(err error) {
+	authService.Start(ctx, func(err error) {
 		log.Err(err).Msg("auth background error")
 	})
 
 	serverMux := http.NewServeMux()
+	autoUpdatePort, err := parseInt(lookup, envAutoUpdatePort)
+	if err != nil {
+		return err
+	}
+
+	clientCacheDuration, err := parseInt(lookup, envClientCacheDuration)
+	if err != nil {
+		return err
+	}
+
 	mediaHttp.New(mediaHttp.Config{
 		AutoUpdateHost:      envAutoUpdateHost.Value(lookup),
-		AutoUpdatePort:      parseInt(lookup, envAutoUpdatePort),
-		ClientCacheDuration: parseInt(lookup, envClientCacheDuration),
+		AutoUpdatePort:      autoUpdatePort,
+		ClientCacheDuration: clientCacheDuration,
 		DevMode:             isDevMode(lookup),
 	}, serverMux, db, authService)
 
@@ -81,13 +93,27 @@ func run(lookup environment.Environmenter) error {
 	log.Info().Msgf("Starting server on %s", bind)
 
 	srv := &http.Server{
-		Addr:        bind,
-		Handler:     serverMux,
-		BaseContext: func(net.Listener) context.Context { return ctx },
+		Addr:              bind,
+		Handler:           serverMux,
+		ReadHeaderTimeout: 30 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
-	if err := srv.ListenAndServe(); err != nil {
-		return fmt.Errorf("listening and serving: %w", err)
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+
+	select {
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("listening and serving: %w", err)
+		}
+	case <-ctx.Done():
+		log.Info().Msg("Shutting down server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shutting down server: %w", err)
+		}
 	}
 
 	return nil
@@ -99,10 +125,15 @@ func openDatabase(ctx context.Context, lookup environment.Environmenter) (*datab
 		return nil, fmt.Errorf("reading database password: %w", err)
 	}
 
+	port, err := parseInt(lookup, envDatabasePort)
+	if err != nil {
+		return nil, err
+	}
+
 	db, err := database.New(
 		ctx,
 		envDatabaseHost.Value(lookup),
-		parseInt(lookup, envDatabasePort),
+		port,
 		envDatabaseName.Value(lookup),
 		envDatabaseUser.Value(lookup),
 		password,
@@ -115,13 +146,12 @@ func openDatabase(ctx context.Context, lookup environment.Environmenter) (*datab
 	return database.NewCachingDatabase(db, 20), nil
 }
 
-func parseInt(lookup environment.Environmenter, v environment.Variable) int {
+func parseInt(lookup environment.Environmenter, v environment.Variable) (int, error) {
 	value, err := strconv.Atoi(strings.TrimSpace(v.Value(lookup)))
 	if err != nil {
-		log.Error().Err(err).Msgf("parsing %s", v.Key)
-		return 0
+		return 0, fmt.Errorf("parsing %s: %w", v.Key, err)
 	}
-	return value
+	return value, nil
 }
 
 func isDevMode(lookup environment.Environmenter) bool {

@@ -161,9 +161,9 @@ func (c *Client) check(ctx context.Context, userID int, payload []checkRequest, 
 		return nil, "", fmt.Errorf("marshal payload: %w", err)
 	}
 
-	url := fmt.Sprintf("%s?user_id=%d&single=1", c.url, userID)
+	requestURL := fmt.Sprintf("%s?user_id=%d&single=1", c.url, userID)
 
-	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", requestURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, "", fmt.Errorf("create request: %w", err)
 	}
@@ -173,9 +173,9 @@ func (c *Client) check(ctx context.Context, userID int, payload []checkRequest, 
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("the server didn't respond")
+		return nil, "", fmt.Errorf("the server didn't respond: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	authentication := resp.Header.Get(authenticationHeader)
 
@@ -227,12 +227,12 @@ func idMatches(content map[string]any, key string, id int) bool {
 		return false
 	}
 
-	float, err := number.Float64()
+	numberValue, err := number.Float64()
 	if err != nil {
 		return false
 	}
 
-	return float == float64(id)
+	return numberValue == float64(id)
 }
 
 func valueToString(value any) string {

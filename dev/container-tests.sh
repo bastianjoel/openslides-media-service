@@ -30,6 +30,6 @@ CATCH=0
 go vet ./... || CATCH=1
 go test -timeout 300s -race ./... || CATCH=1
 gofmt -l . || CATCH=1
-golint -set_exit_status ./... || CATCH=1
+golangci-lint run ./... || CATCH=1
 
 exit $CATCH

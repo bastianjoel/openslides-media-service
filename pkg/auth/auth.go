@@ -35,7 +35,7 @@ const (
 )
 
 // pruneTime defines how long a topic id will be valid. This should be higher
-// then the max livetime of a token.
+// than the max livetime of a token.
 const pruneTime = 15 * time.Minute
 
 // LogoutEventer tells, when a sessionID gets revoked.
@@ -51,33 +51,36 @@ type LogoutEventer interface {
 type Auth struct {
 	cookieKey string
 
+	logoutEventer     LogoutEventer
 	loggedoutSessions *topic.Topic[string]
 }
 
 // New initializes the Auth object.
-//
-// Returns the initialized Auth object and a function to be called in the
-// background.
-func New(lookup environment.Environmenter, messageBus LogoutEventer) (*Auth, func(context.Context, func(error)), error) {
+func New(lookup environment.Environmenter, messageBus LogoutEventer) (*Auth, error) {
 	cookieKey, err := environment.ReadSecretWithDefault(lookup, envAuthCookieFile, DebugCookieKey)
 	if err != nil {
-		return nil, nil, fmt.Errorf("reading auth cookie: %w", err)
+		return nil, fmt.Errorf("reading auth cookie: %w", err)
 	}
 
 	a := &Auth{
 		cookieKey:         cookieKey,
+		logoutEventer:     messageBus,
 		loggedoutSessions: topic.New[string](),
 	}
 
 	// Make sure the topic is not empty.
 	a.loggedoutSessions.Publish("")
 
-	background := func(ctx context.Context, errorHandler func(error)) {
-		go a.listenOnLogouts(ctx, messageBus, errorHandler)
-		go a.pruneOldData(ctx)
-	}
+	return a, nil
+}
 
-	return a, background, nil
+// Start starts the background work of the Auth object: It listens on logout
+// events and prunes old logout events. It returns immediately, the work is
+// done in goroutines. If errHandler is not nil, it is called with errors that
+// can not be handled internally.
+func (a *Auth) Start(ctx context.Context, errHandler func(error)) {
+	go a.listenOnLogouts(ctx, errHandler)
+	go a.pruneOldData(ctx)
 }
 
 // Authenticate returns the user id of the given request, evaluated from the
@@ -137,13 +140,13 @@ func (a *Auth) parseCookie(value string) (*cookiePayload, error) {
 }
 
 // listenOnLogouts listen on logout events and marks sessions as revoked.
-func (a *Auth) listenOnLogouts(ctx context.Context, logoutEventer LogoutEventer, errHandler func(error)) {
+func (a *Auth) listenOnLogouts(ctx context.Context, errHandler func(error)) {
 	if errHandler == nil {
 		errHandler = func(error) {}
 	}
 
 	for {
-		data, err := logoutEventer.LogoutEvent(ctx)
+		data, err := a.logoutEventer.LogoutEvent(ctx)
 		if err != nil {
 			if oserror.ContextDone(err) {
 				return

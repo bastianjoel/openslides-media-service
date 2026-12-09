@@ -29,7 +29,7 @@ func (f *fakeLogoutEventer) LogoutEvent(ctx context.Context) ([]string, error) {
 func newAuth(t *testing.T) *auth.Auth {
 	t.Helper()
 	lookup := new(environment.ForTests)
-	a, _, err := auth.New(lookup, &fakeLogoutEventer{})
+	a, err := auth.New(lookup, &fakeLogoutEventer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestAuthenticateRevokedSession(t *testing.T) {
 	logoutEventer := &fakeLogoutEventer{events: []string{"revoked-session"}}
 
 	lookup := new(environment.ForTests)
-	a, background, err := auth.New(lookup, logoutEventer)
+	a, err := auth.New(lookup, logoutEventer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestAuthenticateRevokedSession(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	go background(ctx, nil)
+	a.Start(ctx, nil)
 
 	value := "bearer%20" + signedToken(t, auth.DebugCookieKey, jwt.MapClaims{"userId": 1, "sessionId": "revoked-session"})
 

@@ -6,6 +6,9 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +18,10 @@ import (
 
 //go:embed schema.sql
 var schemaFS embed.FS
+
+// schemaRetryInterval is the pause between two schema creation retries, if
+// the database is not reachable.
+const schemaRetryInterval = time.Second
 
 // ErrNotFound is returned, if the mediafile does not exist.
 var ErrNotFound = errors.New("not found")
@@ -41,8 +48,15 @@ type Database struct {
 // New creates a database instance. The schema is created on startup if it does
 // not exist yet.
 func New(ctx context.Context, host string, port int, database, user string, password string) (*Database, error) {
-	url := fmt.Sprintf("postgres://%s:%s@%s:%d/%s", user, password, host, port, database)
-	config, err := pgxpool.ParseConfig(url)
+	// The URL is built with url.UserPassword, so special characters in the
+	// user or password are escaped correctly.
+	connectionURL := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(user, password),
+		Host:   net.JoinHostPort(host, strconv.Itoa(port)),
+		Path:   database,
+	}
+	config, err := pgxpool.ParseConfig(connectionURL.String())
 	if err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
@@ -52,32 +66,36 @@ func New(ctx context.Context, host string, port int, database, user string, pass
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
 
-	db := &Database{pool: pool}
-
-	for {
-		if err := db.createSchema(ctx); err == nil {
-			break
-		} else if err := pool.Ping(ctx); err != nil {
-			log.Error().Err(err).Msg("Can't connect to database")
-			time.Sleep(1 * time.Second)
-		} else {
-			return nil, fmt.Errorf("create schema: %w", err)
-		}
-	}
-
-	return db, nil
-}
-
-func (db *Database) createSchema(ctx context.Context) error {
 	schema, err := schemaFS.ReadFile("schema.sql")
 	if err != nil {
-		return fmt.Errorf("read schema: %w", err)
+		pool.Close()
+		return nil, fmt.Errorf("read schema: %w", err)
 	}
-	_, err = db.pool.Exec(ctx, string(schema))
-	if err != nil {
-		return fmt.Errorf("exec schema: %w", err)
+
+	db := &Database{pool: pool}
+
+	// The schema is created on startup. If the database is not reachable
+	// yet, the startup is retried until the context is canceled.
+	for {
+		_, execErr := db.pool.Exec(ctx, string(schema))
+		if execErr == nil {
+			return db, nil
+		}
+
+		if pingErr := db.pool.Ping(ctx); pingErr != nil {
+			log.Error().Err(pingErr).Msg("Can't connect to database")
+			select {
+			case <-ctx.Done():
+				pool.Close()
+				return nil, fmt.Errorf("create schema: %w", ctx.Err())
+			case <-time.After(schemaRetryInterval):
+			}
+			continue
+		}
+
+		pool.Close()
+		return nil, fmt.Errorf("create schema: %w", execErr)
 	}
-	return nil
 }
 
 // Close closes the database connection.

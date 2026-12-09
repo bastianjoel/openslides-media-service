@@ -20,6 +20,15 @@ import (
 const (
 	authenticationHeader = "Authentication"
 	notFoundMessage      = "Not Found."
+
+	// maxEchoedBodyLength is the maximum number of bytes of the request
+	// body that are echoed back in an error message.
+	maxEchoedBodyLength = 128
+
+	// defaultMaxRequestBodyBytes limits the size of the request bodies of
+	// the internal endpoints. It is used, if Config.MaxRequestBodyBytes is
+	// not set.
+	defaultMaxRequestBodyBytes int64 = 256 << 20 // 256 MiB
 )
 
 // Config holds the configuration of the HTTP server.
@@ -36,6 +45,10 @@ type Config struct {
 
 	// DevMode disables the Cache-Control header.
 	DevMode bool
+
+	// MaxRequestBodyBytes is the maximum accepted size of a request body.
+	// A value of 0 or less uses defaultMaxRequestBodyBytes.
+	MaxRequestBodyBytes int64
 }
 
 type mediaHTTP struct {
@@ -48,6 +61,10 @@ type mediaHTTP struct {
 
 // New registers all routes of the media service on the given ServeMux.
 func New(cfg Config, serverMux *http.ServeMux, db *database.CachingDatabase, a *auth.Auth) {
+	if cfg.MaxRequestBodyBytes <= 0 {
+		cfg.MaxRequestBodyBytes = defaultMaxRequestBodyBytes
+	}
+
 	s := &mediaHTTP{
 		serverMux:  serverMux,
 		db:         db,
@@ -79,8 +96,10 @@ func (s *mediaHTTP) getHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, redirect := s.authenticate(w, r)
-	if redirect {
+	userID, err := s.auth.Authenticate(r)
+	if err != nil {
+		log.Err(err).Msg("invalid auth cookie")
+		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 
@@ -108,8 +127,10 @@ func (s *mediaHTTP) getMeetingHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, redirect := s.authenticate(w, r)
-	if redirect {
+	userID, err := s.auth.Authenticate(r)
+	if err != nil {
+		log.Err(err).Msg("invalid auth cookie")
+		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 
@@ -129,9 +150,9 @@ func (s *mediaHTTP) getMeetingHandler(w http.ResponseWriter, r *http.Request) {
 
 // uploadHandler adds a new mediafile.
 func (s *mediaHTTP) uploadHandler(w http.ResponseWriter, r *http.Request) {
-	dejson, body, err := readJSON(r)
+	dejson, body, err := s.readJSON(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "request.data is not json")
+		writeJSONReadError(w, err)
 		return
 	}
 
@@ -155,14 +176,14 @@ func (s *mediaHTTP) uploadHandler(w http.ResponseWriter, r *http.Request) {
 
 	fileID, err := parseJSONInt(dejson["id"])
 	if err != nil {
-		writeNotInRightFormat(w, body)
+		writeBadFormatError(w, body)
 		return
 	}
 
 	var mimetype string
 	mimetypeRaw, ok := dejson["mimetype"]
 	if !ok || json.Unmarshal(mimetypeRaw, &mimetype) != nil {
-		writeNotInRightFormat(w, body)
+		writeBadFormatError(w, body)
 		return
 	}
 
@@ -178,21 +199,21 @@ func (s *mediaHTTP) uploadHandler(w http.ResponseWriter, r *http.Request) {
 
 // duplicateHandler copies a mediafile to a new id.
 func (s *mediaHTTP) duplicateHandler(w http.ResponseWriter, r *http.Request) {
-	dejson, body, err := readJSON(r)
+	dejson, body, err := s.readJSON(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "request.data is not json")
+		writeJSONReadError(w, err)
 		return
 	}
 
 	sourceID, err := parseJSONInt(dejson["source_id"])
 	if err != nil {
-		writeNotInRightFormat(w, body)
+		writeBadFormatError(w, body)
 		return
 	}
 
 	targetID, err := parseJSONInt(dejson["target_id"])
 	if err != nil {
-		writeNotInRightFormat(w, body)
+		writeBadFormatError(w, body)
 		return
 	}
 
@@ -219,15 +240,15 @@ func (s *mediaHTTP) duplicateHandler(w http.ResponseWriter, r *http.Request) {
 // deleteHandler removes a mediafile and its data. Deleting a mediafile that
 // does not exist is not an error.
 func (s *mediaHTTP) deleteHandler(w http.ResponseWriter, r *http.Request) {
-	dejson, body, err := readJSON(r)
+	dejson, body, err := s.readJSON(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "request.data is not json")
+		writeJSONReadError(w, err)
 		return
 	}
 
 	fileID, err := parseJSONInt(dejson["id"])
 	if err != nil {
-		writeNotInRightFormat(w, body)
+		writeBadFormatError(w, body)
 		return
 	}
 
@@ -263,9 +284,7 @@ func (s *mediaHTTP) serveMediafile(w http.ResponseWriter, r *http.Request, fileI
 
 	// HTTP header can only be encoded using latin1. Replace every rune that
 	// can not be encoded with '?'.
-	w.Header()["Content-Disposition"] = []string{
-		`attachment; filename="` + string(latin1Bytes(filename)) + `"`,
-	}
+	w.Header().Set("Content-Disposition", `attachment; filename="`+latin1Filename(filename)+`"`)
 
 	if s.cfg.ClientCacheDuration > 0 && !s.cfg.DevMode {
 		w.Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", s.cfg.ClientCacheDuration))
@@ -275,6 +294,8 @@ func (s *mediaHTTP) serveMediafile(w http.ResponseWriter, r *http.Request, fileI
 		w.Header().Set(authenticationHeader, authentication)
 	}
 
+	// The Content-Length header is set explicitly, so large mediafiles are
+	// not sent with chunked transfer encoding.
 	w.Header().Set("Content-Length", strconv.Itoa(len(mediafile.Data)))
 	w.WriteHeader(http.StatusOK)
 
@@ -283,29 +304,25 @@ func (s *mediaHTTP) serveMediafile(w http.ResponseWriter, r *http.Request, fileI
 	}
 }
 
-// authenticate authenticates the request. If the cookie is invalid, the user
-// is redirected to "/". The returned boolean is true, if the request was
-// handled (redirected).
-func (s *mediaHTTP) authenticate(w http.ResponseWriter, r *http.Request) (int, bool) {
-	userID, err := s.auth.Authenticate(r)
-	if err != nil {
-		log.Err(err).Msg("invalid auth cookie")
-		http.Redirect(w, r, "/", http.StatusFound)
-		return 0, true
-	}
-	return userID, false
-}
-
-func latin1Bytes(s string) []byte {
-	out := make([]byte, 0, len(s))
+// latin1Filename encodes a filename for use in the Content-Disposition HTTP
+// header. HTTP headers can only be encoded using latin1, so every rune that
+// can not be encoded is replaced with '?'. Double quotes and backslashes are
+// escaped, so the result is safe to use inside a quoted string.
+func latin1Filename(s string) string {
+	var out strings.Builder
+	out.Grow(len(s))
 	for _, r := range s {
-		if r >= 0x20 && r <= 0xFF {
-			out = append(out, byte(r))
-		} else {
-			out = append(out, '?')
+		switch {
+		case r == '"' || r == '\\':
+			out.WriteByte('\\')
+			out.WriteByte(byte(r))
+		case r >= 0x20 && r <= 0xFF:
+			out.WriteByte(byte(r))
+		default:
+			out.WriteByte('?')
 		}
 	}
-	return out
+	return out.String()
 }
 
 func writeError(w http.ResponseWriter, status int, format string, args ...any) {
@@ -322,11 +339,28 @@ func writeError(w http.ResponseWriter, status int, format string, args ...any) {
 	}
 }
 
-func writeNotInRightFormat(w http.ResponseWriter, body []byte) {
-	writeError(w, http.StatusBadRequest, "The post request.data is not in right format: %s", string(body))
+func writeBadFormatError(w http.ResponseWriter, body []byte) {
+	echo := string(body)
+	if len(echo) > maxEchoedBodyLength {
+		echo = echo[:maxEchoedBodyLength] + "..."
+	}
+	writeError(w, http.StatusBadRequest, "The post request.data is not in right format: %s", echo)
 }
 
-func readJSON(r *http.Request) (map[string]json.RawMessage, []byte, error) {
+// writeJSONReadError writes an error response for a failed request body read.
+func writeJSONReadError(w http.ResponseWriter, err error) {
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		writeError(w, http.StatusRequestEntityTooLarge, "The request body is too large")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "request.data is not json")
+}
+
+// readJSON reads the request body and unmarshals it into a JSON object.
+func (s *mediaHTTP) readJSON(w http.ResponseWriter, r *http.Request) (map[string]json.RawMessage, []byte, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxRequestBodyBytes)
+
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read body: %w", err)

@@ -78,7 +78,7 @@ func newTestService(t *testing.T, devMode bool) *testService {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	defer func() { _ = conn.Close(ctx) }()
 
 	if _, err := conn.Exec(ctx, "TRUNCATE media.mediafile_data"); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func newTestService(t *testing.T, devMode bool) *testService {
 	autoupdate := newFakeAutoupdate(t)
 
 	lookup := new(environment.ForTests)
-	authService, _, err := auth.New(lookup, nil)
+	authService, err := auth.New(lookup, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestHealth(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/health", nil, nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Errorf("expected status 200, got %d", resp.StatusCode)
@@ -250,7 +250,7 @@ func TestGetPositive(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get/2", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -292,7 +292,7 @@ func TestGetForwardsHeaders(t *testing.T) {
 	resp := service.get(t, "/system/media/get/2", validCookie(t, 1), map[string]string{
 		"X-Test-Header": "test-value",
 	})
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -311,7 +311,7 @@ func TestGetAnonymous(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get/2", nil, nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -334,7 +334,7 @@ func TestGetInvalidCookieRedirects(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get/2", &http.Cookie{Name: "refreshId", Value: "bearer%20XXX"}, nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 302 {
 		t.Fatalf("expected status 302, got %d", resp.StatusCode)
@@ -349,7 +349,7 @@ func TestGetNotFound(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get/1", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", resp.StatusCode)
@@ -367,7 +367,7 @@ func TestGetInvalidAutoupdateResponses(t *testing.T) {
 		} else {
 			checkErrorMessage(t, resp)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 }
 
@@ -375,7 +375,7 @@ func TestGetNoPermissions(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get/20", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", resp.StatusCode)
@@ -387,7 +387,7 @@ func TestGetInvalidPathID(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get/abc", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", resp.StatusCode)
@@ -398,7 +398,7 @@ func TestGetCacheControl(t *testing.T) {
 	service := newTestService(t, false)
 
 	resp := service.get(t, "/system/media/get/2", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -412,7 +412,7 @@ func TestGetCacheControl(t *testing.T) {
 	devService := newTestService(t, true)
 
 	resp = devService.get(t, "/system/media/get/2", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if cacheControl := resp.Header.Get("Cache-Control"); cacheControl != "" {
 		t.Errorf("expected no Cache-Control header in dev mode, got %q", cacheControl)
@@ -438,7 +438,7 @@ func TestGetFilenameEncoding(t *testing.T) {
 		if resp.StatusCode != 200 {
 			t.Fatalf("id %d: expected status 200, got %d", tt.id, resp.StatusCode)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 
 		header := resp.Header.Get("Content-Disposition")
 		if !strings.HasPrefix(header, tt.expectedPfx) || !strings.HasSuffix(header, tt.expectedSfx) || header != tt.expectedPfx+tt.expectedSfx {
@@ -451,7 +451,7 @@ func TestGetMeeting(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get-meeting/100", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -479,7 +479,7 @@ func TestGetMeetingNotFound(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get-meeting/101", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", resp.StatusCode)
@@ -491,7 +491,7 @@ func TestGetMeetingIdMismatch(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.get(t, "/system/media/get-meeting/105", validCookie(t, 1), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", resp.StatusCode)
@@ -509,7 +509,7 @@ func TestGetMeetingInvalidResponses(t *testing.T) {
 		} else {
 			checkErrorMessage(t, resp)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 }
 
@@ -523,7 +523,7 @@ func TestUploadGood(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -537,7 +537,7 @@ func TestUploadGood(t *testing.T) {
 	}
 
 	getResp := service.get(t, "/system/media/get/4", validCookie(t, 1), nil)
-	defer getResp.Body.Close()
+	defer func() { _ = getResp.Body.Close() }()
 
 	if getResp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", getResp.StatusCode)
@@ -562,13 +562,13 @@ func TestUploadTwice(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
 	}
 
 	resp = service.post(t, "/internal/media/upload_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 500 {
 		t.Fatalf("expected status 500, got %d", resp.StatusCode)
@@ -586,7 +586,7 @@ func TestUploadNotBase64(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -604,7 +604,7 @@ func TestUploadBrokenID(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -621,7 +621,7 @@ func TestUploadMissingMimetype(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -638,7 +638,7 @@ func TestUploadMissingID(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -656,7 +656,7 @@ func TestUploadFloatIDIsTruncated(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/upload_mediafile/", payload)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -665,7 +665,7 @@ func TestUploadFloatIDIsTruncated(t *testing.T) {
 	// Uploading id 7 again must fail, because 7.9 was truncated to 7.
 	payload["id"] = 7
 	resp = service.post(t, "/internal/media/upload_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 500 {
 		t.Fatalf("expected status 500, got %d", resp.StatusCode)
@@ -676,7 +676,7 @@ func TestUploadNotJSON(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.postRaw(t, "/internal/media/upload_mediafile/", "some text")
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -693,7 +693,7 @@ func TestDuplicateGood(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/duplicate_mediafile/", payload)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -707,7 +707,7 @@ func TestDuplicateGood(t *testing.T) {
 	}
 
 	getResp := service.get(t, "/system/media/get/5", validCookie(t, 1), nil)
-	defer getResp.Body.Close()
+	defer func() { _ = getResp.Body.Close() }()
 
 	if getResp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", getResp.StatusCode)
@@ -734,7 +734,7 @@ func TestDuplicateBrokenSource(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/duplicate_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", resp.StatusCode)
@@ -751,7 +751,7 @@ func TestDuplicateBrokenTarget(t *testing.T) {
 	}
 
 	resp := service.post(t, "/internal/media/duplicate_mediafile/", payload)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 500 {
 		t.Fatalf("expected status 500, got %d", resp.StatusCode)
@@ -763,7 +763,7 @@ func TestDuplicateEmpty(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.post(t, "/internal/media/duplicate_mediafile/", map[string]any{})
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -775,7 +775,7 @@ func TestDuplicateNotJSON(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.postRaw(t, "/internal/media/duplicate_mediafile/", "some text")
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -788,13 +788,13 @@ func TestDeleteGood(t *testing.T) {
 
 	// Fill the cache with mediafile 2.
 	getResp := service.get(t, "/system/media/get/2", validCookie(t, 1), nil)
-	getResp.Body.Close()
+	_ = getResp.Body.Close()
 	if getResp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", getResp.StatusCode)
 	}
 
 	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{"id": 2})
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -810,7 +810,7 @@ func TestDeleteGood(t *testing.T) {
 	// The mediafile and its data are gone. The autoupdate service still
 	// knows the file, but the database does not.
 	getResp = service.get(t, "/system/media/get/2", validCookie(t, 1), nil)
-	defer getResp.Body.Close()
+	defer func() { _ = getResp.Body.Close() }()
 
 	if getResp.StatusCode != 404 {
 		t.Fatalf("expected status 404, got %d", getResp.StatusCode)
@@ -824,7 +824,7 @@ func TestDeleteNotExisting(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{"id": 99})
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
@@ -835,7 +835,7 @@ func TestDeleteMissingID(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{})
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -847,7 +847,7 @@ func TestDeleteBrokenID(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.post(t, "/internal/media/delete_mediafile/", map[string]any{"id": "XXX"})
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -859,7 +859,7 @@ func TestDeleteNotJSON(t *testing.T) {
 	service := newTestService(t, true)
 
 	resp := service.postRaw(t, "/internal/media/delete_mediafile/", "some text")
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("expected status 400, got %d", resp.StatusCode)
@@ -978,17 +978,17 @@ func (f *fakeAutoupdate) handleMediafile(w http.ResponseWriter, id int) {
 		})
 	case 10:
 		// invalid responses: json list
-		w.Write([]byte("[null]"))
+		_, _ = w.Write([]byte("[null]"))
 	case 11:
 		// invalid responses: no json
-		w.Write([]byte("some text"))
+		_, _ = w.Write([]byte("some text"))
 	case 12:
 		// invalid responses: status code 500
 		w.WriteHeader(500)
-		w.Write([]byte("An error"))
+		_, _ = w.Write([]byte("An error"))
 	case 13:
 		// invalid responses: json list
-		w.Write([]byte("[]"))
+		_, _ = w.Write([]byte("[]"))
 	case 14:
 		// invalid responses: no filename
 		f.writeJSON(w, map[string]any{
@@ -1032,7 +1032,7 @@ func (f *fakeAutoupdate) handleMeetingMediafile(w http.ResponseWriter, id int) {
 		})
 	case 106:
 		// invalid response: json list
-		w.Write([]byte("[null]"))
+		_, _ = w.Write([]byte("[null]"))
 	default:
 		// not found or no perms (id 101 and everything else)
 		f.writeJSON(w, map[string]any{})
