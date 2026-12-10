@@ -30,16 +30,12 @@ then
     make build-tests
     docker build . -f tests/dummy_autoupdate/Dockerfile.dummy_autoupdate --tag openslides-media-dummy-autoupdate
 	eval "$DC up -d"
-	eval "$DC -T tests wait-for-it 'media:9006'"
+	eval "$DC -T tests ./scripts/wait-for-it.sh 'media:9006'"
 
     # Container Mode
-    eval "$DC exec -T tests black --check --diff src/ tests/"
-    eval "$DC exec -T tests isort --check-only --diff src/ tests/"
-    eval "$DC exec -T tests flake8 src/ tests/"
+    eval "$DC exec -T tests bash dev/lint-php.sh"
 
 else
     # Local Mode
-    black --diff src/ tests/
-    isort --diff src/ tests/
-    flake8 src/ tests/
+    bash dev/lint-php.sh
 fi

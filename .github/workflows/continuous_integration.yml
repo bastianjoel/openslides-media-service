@@ -12,14 +12,8 @@ jobs:
     - name: Run tests
       run: make run-tests-ci
 
-    - name: Run black
-      run: make check-black
-
-    - name: Run isort
-      run: make check-isort
-
-    - name: Run flake8
-      run: make flake8
+    - name: Run php-lint
+      run: make php-lint
 
     - name: Stop containers
       run: make stop-tests-ci

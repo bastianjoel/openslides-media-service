@@ -19,6 +19,7 @@ services:
             - MEDIA_ADD_TEST_FILES=1
         volumes:
             - ./src:/app/src
+            - ./public:/app/public
         ports:
             - 9006:9006
     dummy_autoupdate:
@@ -27,7 +28,7 @@ services:
             context: ./
         image: openslides-media-dummy-autoupdate
         volumes:
-            - ./tests/dummy_autoupdate:/app/dummy_autoupdate
+            - ./tests/dummy_autoupdate:/app
     tests:
         build:
             target: "tests"
@@ -51,5 +52,3 @@ services:
             - POSTGRES_DB=openslides
     redis:
         image: redis:alpine
-        ports:
-            - "6379:6379"

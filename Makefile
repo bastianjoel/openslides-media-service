@@ -21,25 +21,14 @@ lint:
 
 # CI
 
-check-black:
-	docker compose -f docker-compose.test.yml exec -T tests black --check --diff src/ tests/
-
-check-isort:
-	docker compose -f docker-compose.test.yml exec -T tests isort --check-only --diff src/ tests/
-
-flake8:
-	docker compose -f docker-compose.test.yml exec -T tests flake8 src/ tests/
+php-lint:
+	docker compose -f docker-compose.test.yml exec -T tests bash dev/lint-php.sh
 
 stop-tests-ci:
 	docker compose -f docker-compose.test.yml down
 
 run-tests-ci: | start-test-setup
-	docker compose -f docker-compose.test.yml exec -T tests pytest
-
-# Cleanup
-
-run-cleanup: | build-dev
-	docker run -ti --entrypoint="" -v `pwd`/src:/app/src -v `pwd`/tests:/app/tests openslides-media-dev bash -c "./execute-cleanup.sh"
+	docker compose -f docker-compose.test.yml exec -T tests php tests/run_tests.php
 
 
 ########################## Deprecation List ##########################
@@ -58,7 +47,7 @@ build-dummy-autoupdate: | deprecation-warning
 
 start-test-setup: | deprecation-warning build-dev build-tests build-dummy-autoupdate
 	docker compose -f docker-compose.test.yml up -d
-	docker compose -f docker-compose.test.yml exec -T tests wait-for-it "media:9006"
+	docker compose -f docker-compose.test.yml exec -T tests ./scripts/wait-for-it.sh "media:9006"
 
 run-bash:
 	@make deprecation-warning-alternative ALTERNATIVE="dev"

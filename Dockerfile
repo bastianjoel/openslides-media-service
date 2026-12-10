@@ -1,6 +1,6 @@
 ARG CONTEXT=prod
 
-FROM python:3.12.13-slim-trixie AS base
+FROM php:8.4-fpm-bookworm AS base
 
 ## Setup
 ARG CONTEXT
@@ -8,29 +8,18 @@ WORKDIR /app
 ENV APP_CONTEXT=${CONTEXT}
 
 ## Install
-RUN CONTEXT_INSTALLS=$(case "$APP_CONTEXT" in \
-    tests)  echo "wait-for-it libc-dev";; \
-    dev)    echo "libc-dev";; \
-    *)      echo "python3-dev" ;; esac) && \
-    apt-get -y update && apt-get -y upgrade && apt-get install --no-install-recommends -y \
-    gcc \
+RUN apt-get -y update && apt-get -y upgrade && apt-get install --no-install-recommends -y \
     git \
     libpq-dev \
     postgresql-client \
-    ${CONTEXT_INSTALLS} && \
-    rm -rf /var/lib/apt/lists/*
-
-COPY requirements*.txt ./
-
-RUN REQUIREMENTS_FILE=$(case "$APP_CONTEXT" in \
-    tests) echo "tests";; \
-    dev)   echo "development";; \
-    *)     echo "production" ;; esac) && \
-    pip install --no-cache-dir -r "requirements_${REQUIREMENTS_FILE}.txt"
+ && docker-php-ext-install pdo_pgsql \
+ && rm -rf /var/lib/apt/lists/*
 
 ## File copies
 COPY scripts/entrypoint.sh .
+COPY scripts/wait-for-it.sh scripts/
 COPY scripts/service_env.sh scripts/
+RUN chmod +x entrypoint.sh scripts/*.sh
 
 ## External Information
 LABEL org.opencontainers.image.title="OpenSlides Media Service"
@@ -40,16 +29,14 @@ LABEL org.opencontainers.image.source="https://github.com/OpenSlides/openslides-
 
 ## Command
 ENTRYPOINT ["./entrypoint.sh"]
-COPY ./dev/command.sh ./
-RUN chmod +x command.sh
-CMD ["./command.sh"]
+CMD ["php", "-S", "0.0.0.0:9006", "public/index.php"]
 
 # Development Image
 FROM base AS dev
 
 ## File Copies
-COPY setup.cfg .
-COPY scripts/execute-cleanup.sh .
+COPY public/ public/
+COPY src/ src/
 
 EXPOSE 9006
 
@@ -57,8 +44,10 @@ EXPOSE 9006
 FROM base AS tests
 
 ## File Copies
-COPY src/* src/
-COPY setup.cfg .
+COPY public/ public/
+COPY src/ src/
+COPY tests/ tests/
+COPY dev/ dev/
 
 ## Command
 STOPSIGNAL SIGKILL
@@ -67,12 +56,14 @@ CMD ["sleep", "inf"]
 # Production Image
 FROM base AS prod
 
-# Add appuser
-RUN adduser --system --no-create-home appuser && \
-    chown appuser /app/
-
 ## File Copies
-COPY src/* src/
+COPY public/ public/
+COPY src/ src/
 EXPOSE 9006
+
+## Run as unprivileged user with several worker processes
+ENV PHP_CLI_SERVER_WORKERS=4
+RUN adduser --system --no-create-home appuser && \
+    chown -R appuser /app/
 
 USER appuser

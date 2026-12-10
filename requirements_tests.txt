@@ -1,3 +1,0 @@
--r requirements_development.txt
-
-pytest==9.2.0

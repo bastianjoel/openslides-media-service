@@ -32,8 +32,8 @@ fi
 
 # Execution
 docker compose -f docker-compose.test.yml up -d
-docker compose -f docker-compose.test.yml exec -T tests wait-for-it "media:9006"
-docker compose -f docker-compose.test.yml exec -T tests pytest
+docker compose -f docker-compose.test.yml exec -T tests ./scripts/wait-for-it.sh "media:9006"
+docker compose -f docker-compose.test.yml exec -T tests php tests/run_tests.php
 
 # Linters
 bash "$LOCAL_PWD"/run-lint.sh

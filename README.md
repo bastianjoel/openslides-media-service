@@ -3,6 +3,11 @@ Media service for OpenSlides 4
 
 Delivers media files for OpenSlides. It stores the data in the database.
 
+The service is implemented in PHP (PHP 8.4, no external dependencies) and
+is served with the PHP built-in web server (`php -S`). Note that the LRU
+media cache and the database connection live within a single request, since
+PHP reloads the application for every request.
+
 ## Configuration
 - `MEDIA_DATABASE_HOST`: Host of the database (default: `postgres`)
 - `MEDIA_DATABASE_PORT`: Port of the database (default: `5432`)
@@ -23,5 +28,5 @@ exist before startup.
 We use docker to run the code.
 
 The command `make run-tests` runs the tests.
-The command `make run-cleanup` runs the code cleanup (black, isort, flake8).
+The command `make lint` checks the syntax of all PHP files.
 
