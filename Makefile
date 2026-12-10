@@ -1,66 +1,37 @@
-override SERVICE=media
+SERVICE := media
 
-# Build images for different contexts
+.PHONY: build release test lint check-fmt check-clippy up down logs
 
-build-prod:
-	docker build ./ $(ARGS) --tag "openslides-$(SERVICE)" --build-arg CONTEXT="prod" --target "prod"
+## Build
 
-build-dev:
-	docker build ./ $(ARGS) --tag "openslides-$(SERVICE)-dev" --build-arg CONTEXT="dev" --target "dev"
+build:
+	cargo build
 
-build-tests:
-	docker build ./ $(ARGS) --tag "openslides-$(SERVICE)-tests" --build-arg CONTEXT="tests" --target "tests"
+release:
+	cargo build --release
 
-# Tests
+## Tests
 
-run-tests:
-	bash dev/run-tests.sh
+test:
+	cargo test
 
-lint:
-	bash dev/run-lint.sh -l
+## Development
 
-# CI
+up:
+	docker compose up -d --build
 
-check-black:
-	docker compose -f docker-compose.test.yml exec -T tests black --check --diff src/ tests/
+down:
+	docker compose down -v
 
-check-isort:
-	docker compose -f docker-compose.test.yml exec -T tests isort --check-only --diff src/ tests/
+logs:
+	docker compose logs -f media
 
-flake8:
-	docker compose -f docker-compose.test.yml exec -T tests flake8 src/ tests/
+## Quality
 
-stop-tests-ci:
-	docker compose -f docker-compose.test.yml down
+lint: check-fmt check-clippy
 
-run-tests-ci: | start-test-setup
-	docker compose -f docker-compose.test.yml exec -T tests pytest
+check-fmt:
+	cargo fmt --check
 
-# Cleanup
-
-run-cleanup: | build-dev
-	docker run -ti --entrypoint="" -v `pwd`/src:/app/src -v `pwd`/tests:/app/tests openslides-media-dev bash -c "./execute-cleanup.sh"
-
-
-########################## Deprecation List ##########################
-
-deprecation-warning:
-	@echo "\033[1;33m DEPRECATION WARNING: This make command is deprecated and will be removed soon! \033[0m"
-
-deprecation-warning-alternative: | deprecation-warning
-	@echo "\033[1;33m Please use the following command instead: $(ALTERNATIVE) \033[0m"
-
-run-dev run-dev-attach run-dev-attached run-dev-standalone run-dev-interactive stop-dev:
-	@make deprecation-warning-alternative ALTERNATIVE="dev and derivative maketargets are now only available in main repository. (use 'make dev-help' in main repository for more information)"
-
-build-dummy-autoupdate: | deprecation-warning
-	docker build . -f tests/dummy_autoupdate/Dockerfile.dummy_autoupdate --tag openslides-media-dummy-autoupdate
-
-start-test-setup: | deprecation-warning build-dev build-tests build-dummy-autoupdate
-	docker compose -f docker-compose.test.yml up -d
-	docker compose -f docker-compose.test.yml exec -T tests wait-for-it "media:9006"
-
-run-bash:
-	@make deprecation-warning-alternative ALTERNATIVE="dev"
-	make start-test-setup
-	docker compose -f docker-compose.test.yml exec tests bash
+check-clippy:
+	cargo clippy --all-targets -- -D warnings

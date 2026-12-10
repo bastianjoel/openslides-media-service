@@ -1,6 +1,6 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  - package-ecosystem: "cargo"
     directory: "/"
     schedule:
       interval: "daily"
@@ -15,7 +15,7 @@ updates:
     assignees:
       - "rrenkert"
     ignore:
-      - dependency-name: "python"
+      - dependency-name: "rust"
         update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: "github-actions"
